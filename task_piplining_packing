@@ -1,0 +1,443 @@
+Great question. Understanding how Spark pipelines operations within a stage and how data is materialised between stages is one of the key concepts that separates Spark users from Spark engineers.
+
+Let's walk through a realistic scenario.
+
+Scenario: E-commerce orders
+
+Suppose we have a table containing 1 billion orders:
+
+Python
+orders = spark.read.parquet("/orders")
+
+Schema:
+
+Plain Text
+order_id
+customer_id
+country
+amount
+order_date
+
+We want to compute:
+
+Python
+(
+orders
+.filter(col("country") == "UK")
+.filter(col("amount") > 100)
+.groupBy("customer_id")
+.sum("amount")
+)
+Step 1: Logical Plan
+
+You wrote:
+
+Python
+orders
+.filter(...)
+.filter(...)
+.groupBy(...)
+.sum(...)
+
+Spark builds a DAG:
+
+Plain Text
+Read Orders
+│
+Filter country='UK'
+│
+Filter amount >100
+│
+Group By customer_id
+│
+Sum(amount)
+
+No computation happens yet.
+
+Step 2: Spark identifies stage boundaries
+
+The first two filters are narrow transformations.
+
+The groupBy is a wide transformation.
+
+Spark creates:
+
+Plain Text
+Stage 1
+--------
+Read
+Filter
+Filter
+ 
+Shuffle
+========
+ 
+Stage 2
+--------
+GroupBy
+Sum
+
+Thus:
+
+Plain Text
+Stage 1 --> Shuffle --> Stage 2
+Assume 4 input partitions
+
+Let's say Orders is stored as:
+
+Plain Text
+Partition0
+Partition1
+Partition2
+Partition3
+
+Spark creates 4 tasks for Stage 1.
+
+Plain Text
+Stage 1
+ 
+Task0 -> Partition0
+Task1 -> Partition1
+Task2 -> Partition2
+Task3 -> Partition3
+What happens inside Task0?
+
+Suppose Partition0 contains:
+
+Plain Text
+(1, A, UK, 200)
+(2, B, FR, 50)
+(3, A, UK, 150)
+
+Spark does NOT execute:
+
+Plain Text
+read all rows
+store result
+run filter1
+store result
+run filter2
+store result
+
+That would be wasteful.
+
+Instead Spark pipelines operations.
+
+Conceptually:
+
+Plain Text
+Read row
+↓
+Filter1
+↓
+Filter2
+↓
+Output
+
+For every row.
+
+Row-by-row execution
+
+Row 1:
+
+Plain Text
+(1, A, UK, 200)
+
+Read →
+
+Plain Text
+country='UK' ? YES
+
+Immediately sent to:
+
+Plain Text
+amount >100 ? YES
+
+Immediately emitted.
+
+Row 2:
+
+Plain Text
+(2, B, FR, 50)
+
+Read →
+
+Plain Text
+country='UK' ? NO
+
+Discarded immediately.
+
+Never reaches filter2.
+
+Row 3:
+
+Plain Text
+(3, A, UK, 150)
+
+Read →
+
+Plain Text
+country='UK' ? YES
+ 
+amount >100 ? YES
+
+Emitted.
+
+Notice something important:
+
+No intermediate DataFrame exists.
+
+No temporary file exists.
+
+No object is materialised.
+
+Rows flow through operators.
+
+This is called operator pipelining.
+
+What happens at executor level?
+
+Suppose:
+
+Plain Text
+Executor 1
+├─ Task0
+└─ Task1
+ 
+Executor 2
+├─ Task2
+└─ Task3
+ 
+
+Task0 might internally execute generated Java code similar to:
+
+Java
+while(hasNextRow){
+ 
+row = read();
+ 
+if(country != "UK")
+continue;
+ 
+if(amount <= 100)
+continue;
+ 
+emit(row);
+}
+ 
+
+This is Whole-Stage Code Generation.
+
+Spark fuses operators together.
+
+End of Stage 1
+
+Suppose after filtering we obtain:
+
+Plain Text
+Partition0:
+(A,200)
+(A,150)
+ 
+Partition1:
+(A,100)
+ 
+Partition2:
+(C,500)
+ 
+Partition3:
+(B,300)
+
+Now comes the groupBy.
+
+Why can't Stage 2 start immediately?
+
+To compute:
+
+Python
+groupBy("customer_id")
+
+all records for customer A must be together.
+
+Currently:
+
+Plain Text
+A -> partition0
+A -> partition1
+
+They are separated.
+
+Spark must rearrange data.
+
+This is the shuffle.
+
+Shuffle write
+
+Each Stage 1 task hashes customer_id.
+
+Example:
+
+Plain Text
+hash(A) % 2 = 0
+hash(B) % 2 = 1
+hash(C) % 2 = 0
+
+Task0 writes:
+
+Plain Text
+shuffle file for reducer0
+shuffle file for reducer1
+
+For example:
+
+Plain Text
+Task0 output
+ 
+A -> reducer0
+A -> reducer0
+
+Task3:
+
+Plain Text
+B -> reducer1
+THIS is where intermediate data persists
+
+At the end of Stage 1:
+
+Plain Text
+Executor Local Disk
+ 
+shuffle_0_0.data
+shuffle_0_0.index
+ 
+shuffle_1_0.data
+shuffle_1_0.index
+ 
+shuffle_2_0.data
+...
+ 
+
+Spark writes shuffle partitions to local storage.
+
+The output of Stage 1 becomes physical files.
+
+Those files represent the intermediate result.
+
+This is the key difference.
+
+Inside a stage:
+
+Plain Text
+Task → Operator → Operator → Operator
+
+Data streams directly.
+
+Between stages:
+
+Plain Text
+Stage1 output
+↓
+Shuffle files on disk
+↓
+Network transfer
+↓
+Stage2 input
+
+The data is materialised.
+
+Stage 2 begins
+
+Spark creates 2 reduce tasks.
+
+Plain Text
+Task4 -> Reducer0
+Task5 -> Reducer1
+ 
+
+Task4 fetches data from ALL Stage 1 executors.
+
+Plain Text
+Executor1
+Executor2
+Executor3
+↓
+↓
+↓
+Reducer0
+ 
+
+Received:
+
+Plain Text
+A,200
+A,150
+A,100
+C,500
+
+Now aggregation starts.
+
+Can Stage 2 pipeline operations too?
+
+Absolutely.
+
+Suppose:
+
+Python
+orders.filter(...)
+.groupBy(...)
+.sum(...)
+.filter(col("sum(amount)") > 1000)
+
+Stage 2 could look like:
+
+Plain Text
+Read shuffle partition
+↓
+Aggregate
+↓
+Filter aggregated result
+↓
+Output
+
+Again:
+
+Plain Text
+Aggregate → Filter
+
+can be pipelined in the same stage.
+
+No temporary DataFrame is created between them.
+
+Mental model
+
+Think of Spark as a factory.
+
+Within a stage:
+
+Plain Text
+Raw material
+↓
+Machine A
+↓
+Machine B
+↓
+Machine C
+
+Items move directly on a conveyor belt.
+
+No storage between machines.
+
+Between stages:
+
+Plain Text
+Factory A
+↓
+Warehouse (shuffle files)
+↓
+Factory B
+
+The warehouse is mandatory because data must be redistributed across the cluster.
+
+Interview-level summary
+
+Spark pipelines narrow transformations inside a stage. Tasks process one partition at a time and rows flow directly through fused operators without materialising intermediate results. A stage boundary occurs at a shuffle required by a wide transformation such as groupBy, join, or repartition. At that point Spark materialises the output of the previous stage into shuffle files (memory and/or disk), repartitions the data across executors, and the next stage's tasks fetch those shuffle partitions before continuing execution. This is why stages are separated by shuffle operations, while operators inside a stage are executed as a single pipeline.
