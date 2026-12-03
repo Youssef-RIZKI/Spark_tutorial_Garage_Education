@@ -24,6 +24,9 @@ services:
     environment:
       - SPARK_WORKER_CORES=4        # number of CPU cores available to this worker
       - SPARK_WORKER_MEMORY=4g      # memory available to this worker
+    deploy : 
+      replicas : 3 
+
   jupyter:
     build: .
     image: local-pyspark:latest
