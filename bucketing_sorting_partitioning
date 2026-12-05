@@ -1,0 +1,204 @@
+When writing data, Partitioning, Bucketing, and Sorting serve different purposes. Think of them as optimisations at different levels.
+
+1. Partitioning
+
+Partitioning physically separates files into directories based on a column value.
+
+Python
+df.write.partitionBy("year").parquet("/sales")
+
+Storage:
+
+Plain Text
+/sales/
+year=2024/
+part-0000.parquet
+year=2025/
+part-0001.parquet
+Why use it?
+
+Suppose your queries are:
+
+SQL
+SELECT * FROM sales WHERE year = 2025;
+
+Spark can skip all directories except:
+
+Plain Text
+year=2025/
+
+This is called Partition Pruning.
+
+Benefits
+
+✅ Reads much less data
+
+✅ Very effective for filtering
+
+✅ Works for huge datasets
+
+Good partition columns
+year
+month
+country
+region
+Bad partition columns
+user_id
+transaction_id
+
+because they create millions of tiny folders.
+
+2. Bucketing
+
+Bucketing distributes rows into a fixed number of files using a hash function.
+
+Python
+df.write.bucketBy(16, "customer_id") \
+.saveAsTable("sales")
+
+Storage:
+
+Plain Text
+Bucket 0
+Bucket 1
+Bucket 2
+...
+Bucket 15
+
+A customer is always assigned to the same bucket:
+
+Plain Text
+hash(customer_id) % 16
+Why use it?
+
+Mainly for joins.
+
+Example:
+
+SQL
+sales JOIN customers
+ON customer_id
+
+If both tables are bucketed on:
+
+Plain Text
+customer_id
+ 
+
+Spark may avoid a costly full shuffle.
+
+Benefits
+
+✅ Faster joins
+
+✅ Faster aggregations
+
+✅ Better data distribution
+
+Difference from partitioning
+
+Partitioning creates:
+
+Plain Text
+country=US/
+country=FR/
+
+Bucketing creates:
+
+Plain Text
+bucket_0000
+bucket_0001
+...
+bucket_0015
+
+based on a hash, not actual values.
+
+3. Sorting
+Python
+df.write.sortBy("customer_id") \
+.bucketBy(16, "customer_id") \
+.saveAsTable("sales")
+ 
+
+Rows inside each file are ordered.
+
+Example:
+
+Plain Text
+1
+3
+5
+7
+9
+...
+
+instead of
+
+Plain Text
+7
+2
+1
+9
+3
+...
+Why use it?
+
+Faster filtering and joins because Spark can locate ranges more efficiently.
+
+Example:
+
+SQL
+SELECT *
+FROM sales
+WHERE customer_id BETWEEN 1000 AND 2000
+
+A sorted file allows Parquet metadata to help skip many row groups.
+
+Benefits
+
+✅ Better compression
+
+✅ Better file skipping
+
+✅ Faster range queries
+
+Real-world Example
+
+Imagine an e-commerce company:
+
+Python
+sales_df.write \
+.partitionBy("year") \
+.bucketBy(32, "customer_id") \
+.sortBy("customer_id") \
+.saveAsTable("sales")
+Result
+Plain Text
+sales/
+├── year=2024/
+│ ├── bucket_0000
+│ ├── bucket_0001
+│ └── ...
+├── year=2025/
+│ ├── bucket_0000
+│ ├── bucket_0001
+│ └── ...
+
+Then a query:
+
+SQL
+SELECT *
+FROM sales
+WHERE year = 2025
+AND customer_id = 12345
+
+benefits from:
+
+Partition pruning → read only year=2025
+Bucketing → read only the relevant bucket
+Sorting → find the row faster inside the bucket
+Quick Summary
+Technique	Purpose	Best For
+Partitioning	Split data into directories by column value	Filtering (WHERE year = 2025)
+Bucketing	Split data into fixed hash buckets	Joins and aggregations
+Sorting	Order rows inside files	Range filters and file skipping
