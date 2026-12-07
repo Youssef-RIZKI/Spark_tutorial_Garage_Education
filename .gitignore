@@ -12,3 +12,6 @@ __pycache__/
 
 # ignore the mysql data file 
 mysql-data/
+
+# ignore notebook checkpoints 
+.ipynb_checkpoints/
