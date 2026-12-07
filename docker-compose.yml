@@ -9,6 +9,8 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/opt/spark-data
+      - ./spark-jars:/opt/spark/spark-jars
+
     networks:
       - spark-net
 
@@ -19,6 +21,7 @@ services:
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
     volumes:
       - ./data:/opt/spark-data
+      - ./spark-jars:/opt/spark/spark-jars
     networks:
       - spark-net
     environment:
@@ -38,8 +41,25 @@ services:
     volumes:
       - ./notebook:/opt/spark-notebooks
       - ./data:/opt/spark-data
+      - ./spark-jars:/opt/spark/spark-jars
     networks:
         - spark-net
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: mydb
+      MYSQL_USER: spark_user
+      MYSQL_PASSWORD: spark_password
+    ports:
+      - "3307:3306"          # optional: lets you connect from Windows (DBeaver, Workbench...)
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d   # optional: .sql files run on first start
+    networks:
+      - spark-net
 
 networks:
   spark-net:

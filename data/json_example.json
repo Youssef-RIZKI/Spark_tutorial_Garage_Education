@@ -1,0 +1,6 @@
+[
+{"Name": "John Doe", "Job": {"Title": "Manager", "Salary": 4500}, "Hobbies": ["Swimming", "Music"]},
+{"Name": "Jane Smith", "Job": {"Title": "Data Wizzard", "Salary": 5000}, "Hobbies": ["Dancing", "Travel"]},
+{"Name": "Alex Millter", "Job": {"Title": "TPS Report Desinger", "Salary": 4800}, "Hobbies": ["Travel", "Internet"],
+"Pets": [{"Name": "Mr. Bell", "Type": "Cat"}, {"Name": "Rufus", "Type": "Dog"}]}
+]

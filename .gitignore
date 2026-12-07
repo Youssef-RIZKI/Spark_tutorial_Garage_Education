@@ -9,3 +9,6 @@ data/output2/
 # Ignore Python cache
 __pycache__/
 *.pyc
+
+# ignore the mysql data file 
+mysql-data/
