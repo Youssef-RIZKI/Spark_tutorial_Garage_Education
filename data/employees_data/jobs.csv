@@ -1,0 +1,13 @@
+job,department,type
+Regional Manger,Corporate,Executive
+Sales Agent,Sales,Frontoffice
+Receptionist,Operations,Frontoffice
+Quality Assurance Specialist,Operations,Backoffice
+Accountant,Finance,Backoffice
+Service Agent,Service,Frontoffice
+HR Specialist,Human Resources,Backoffice
+Data Analyst,IT,Backoffice
+Software Developer,IT,Backoffice
+Warehouse Operator,Logistics,Backoffice
+Marketing Officer,Marketing,Frontoffice
+Customer Support,Service,Frontoffice
