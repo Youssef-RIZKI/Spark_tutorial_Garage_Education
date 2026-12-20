@@ -1,0 +1,155 @@
+Several components inside Spark SQL's Catalyst framework are responsible for creating and transforming the plans.
+
+1. Logical Plan Creation
+
+When you write:
+
+Python
+df = spark.read.csv("sales.csv") \
+.filter("amount > 100") \
+.select("customer_id", "amount")
+
+Spark first creates an Unresolved Logical Plan.
+
+This is done by the Parser and the DataFrame/Dataset API.
+
+Plain Text
+User Code
+↓
+Parser / DataFrame API
+↓
+Unresolved Logical Plan
+
+Example:
+
+Plain Text
+Project [customer_id, amount]
+Filter (amount > 100)
+Relation [sales.csv]
+
+At this stage Spark has not yet verified:
+
+whether columns exist,
+data types,
+table locations.
+2. Analysis Phase
+
+The Analyzer resolves all references:
+
+Plain Text
+Unresolved Logical Plan
+↓
+Analyzer
+↓
+Resolved Logical Plan
+
+It:
+
+Resolves column names
+Resolves table names
+Checks data types
+Validates functions
+
+Example:
+
+Plain Text
+Project [customer_id#15, amount#16]
+Filter (amount#16 > 100)
+Relation sales
+3. Logical Optimization
+
+The Catalyst Optimizer applies optimization rules:
+
+Plain Text
+Resolved Logical Plan
+↓
+Catalyst Optimizer
+↓
+Optimized Logical Plan
+
+Examples:
+
+Predicate Pushdown
+Column Pruning
+Constant Folding
+Join Reordering
+4. Physical Plan Creation
+
+The Spark Planner (sometimes called the Physical Planner) generates candidate physical plans and chooses one.
+
+Plain Text
+Optimized Logical Plan
+↓
+Spark Planner
+↓
+Physical Plan
+
+Example:
+
+Plain Text
+HashAggregate
+Exchange
+Filter
+FileScan parquet
+
+The chosen plan specifies:
+
+Which join algorithm to use
+Whether to broadcast
+Whether to shuffle
+Which scan strategy to use
+5. DAG Creation
+
+Only now does the DAG Scheduler come into play:
+
+Plain Text
+Physical Plan
+↓
+DAG Scheduler
+↓
+Stages
+↓
+Task Scheduler
+↓
+Tasks
+Complete Flow
+Plain Text
+User Code
+↓
+Parser
+↓
+Unresolved Logical Plan
+↓
+Analyzer
+↓
+Resolved Logical Plan
+↓
+Catalyst Optimizer
+↓
+Optimized Logical Plan
+↓
+Spark Planner
+↓
+Physical Plan
+↓
+DAG Scheduler
+↓
+Stage DAG
+↓
+Task Scheduler
+↓
+Tasks on Executors
+
+A common interview question is:
+
+Who creates the logical plan?
+
+Answer: The Parser/DataFrame API creates the initial logical plan, then the Analyzer resolves it.
+
+Who creates the physical plan?
+
+Answer: The Spark Planner creates the physical plan from the optimized logical plan.
+
+Who creates the DAG of stages?
+
+Answer: The DAG Scheduler creates the execution DAG (stages) from the physical plan.
