@@ -9,7 +9,7 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/opt/spark-data
-      - ./spark-jars:/opt/spark/spark-jars
+      # - ./spark-jars:/opt/spark/spark-jars
 
     networks:
       - spark-net
@@ -21,7 +21,8 @@ services:
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
     volumes:
       - ./data:/opt/spark-data
-      - ./spark-jars:/opt/spark/spark-jars
+      - ./spark-jars/mysql-connector-j-8.3.0.jar:/opt/spark/jars/mysql-connector-j-8.4.0.jar:ro
+      # - ./spark-jars:/opt/spark/spark-jars
     networks:
       - spark-net
     environment:
@@ -36,12 +37,21 @@ services:
     container_name: jupyter
     depends_on:
       - spark-master
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_PORT: ${MYSQL_PORT}
+      MYSQL_HOST: ${MYSQL_HOST}
+
     ports:
       - "8888:8888"
     volumes:
       - ./notebook:/opt/spark-notebooks
       - ./data:/opt/spark-data
-      - ./spark-jars:/opt/spark/spark-jars
+      # - ./spark-jars:/opt/spark/spark-jars
+      - ./spark-jars/mysql-connector-j-8.3.0.jar:/opt/spark/jars/mysql-connector-j-8.4.0.jar:ro
     networks:
         - spark-net
 
@@ -49,10 +59,10 @@ services:
     image: mysql:8.0
     container_name: mysql
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: mydb
-      MYSQL_USER: spark_user
-      MYSQL_PASSWORD: spark_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     ports:
       - "3307:3306"          # optional: lets you connect from Windows (DBeaver, Workbench...)
     volumes:
