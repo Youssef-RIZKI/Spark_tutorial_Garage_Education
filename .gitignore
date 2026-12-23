@@ -15,3 +15,7 @@ mysql-data/
 
 # ignore notebook checkpoints 
 .ipynb_checkpoints/
+
+
+# ignore secret values in the .env file 
+.env 
